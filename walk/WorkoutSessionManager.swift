@@ -23,9 +23,16 @@ extension Notification.Name {
 }
 
 final class WorkoutSessionManager: ObservableObject {
+    private enum Constants {
+        static let defaultIntervalDuration: TimeInterval = 180
+        static let defaultTotalIntervals: Int = 10
+    }
+
     // MARK: - UserDefaults Keys
     private enum UserDefaultsKeys {
         static let workoutState = "workoutState"
+        static let intervalDuration = "intervalDuration"
+        static let totalIntervals = "totalIntervals"
     }
 
     // Struct to hold the saved state in a codable format
@@ -56,18 +63,62 @@ final class WorkoutSessionManager: ObservableObject {
     @Published private(set) var intervalEndDate: Date?
 
     private var silentAudioPlayer: AVAudioPlayer?
+    private var isAudioSessionConfigured = false
 
     private init() {
-        setupAudioSession()
         prepareSilentAudioPlayer()
         cleanupExistingActivities()
         
-        restoreState() // Restore state on launch
+        loadSettings() // Load saved settings first
+        restoreState() // Then restore any active workout state
         
         NotificationCenter.default.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
     
+    // MARK: - Settings Management
+
+    private func loadSettings() {
+        let savedDuration = UserDefaults.standard.double(forKey: UserDefaultsKeys.intervalDuration)
+        let savedIntervals = UserDefaults.standard.integer(forKey: UserDefaultsKeys.totalIntervals)
+
+        // Use saved values or defaults
+        self.intervalDuration = savedDuration > 0 ? savedDuration : Constants.defaultIntervalDuration
+        self.totalIntervals = savedIntervals > 0 ? savedIntervals : Constants.defaultTotalIntervals
+        
+        // If no workout is active, the time remaining should reflect the current interval duration setting
+        if !isWorkoutActive {
+            self.timeRemaining = self.intervalDuration
+        }
+        
+        print("⚙️ Settings loaded: \(intervalDuration)s duration, \(totalIntervals) intervals.")
+    }
+
+    func updateWorkoutSettings(duration: TimeInterval, intervals: Int) {
+        self.intervalDuration = duration
+        self.totalIntervals = intervals
+
+        // Save to UserDefaults
+        UserDefaults.standard.set(duration, forKey: UserDefaultsKeys.intervalDuration)
+        UserDefaults.standard.set(intervals, forKey: UserDefaultsKeys.totalIntervals)
+        
+        // If a workout is not currently active, update the displayed time
+        if !isWorkoutActive {
+            self.timeRemaining = duration
+        }
+        
+        print("⚙️ Settings updated and saved.")
+    }
+    
+    // Public getters for SettingsView
+    func getIntervalDuration() -> TimeInterval {
+        return intervalDuration
+    }
+    
+    func getTotalIntervals() -> Int {
+        return totalIntervals
+    }
+
     // MARK: - State Restoration
     
     private func saveState() {
@@ -219,15 +270,19 @@ final class WorkoutSessionManager: ObservableObject {
     }
 
     private func setupAudioSession() {
-        do {
-            let audioSession = AVAudioSession.sharedInstance()
-            // Use .playback category with .mixWithOthers for better background behavior
-            try audioSession.setCategory(.playback, options: [.mixWithOthers, .allowBluetooth])
-            try audioSession.setActive(true)
-        } catch {
-            print("Failed to setup audio session: \(error)")
-        }
+    do {
+        let audioSession = AVAudioSession.sharedInstance()
+        #if targetEnvironment(simulator)
+        try audioSession.setCategory(.playback)
+        #else
+        // This should now work because we're calling it at a safer time.
+        try audioSession.setCategory(.playback, options: AVAudioSession.CategoryOptions([.mixWithOthers]))
+        #endif
+        print("✅ Audio session category configured successfully.")
+    } catch {
+        print("❌ Failed to configure audio session category: \(error)")
     }
+}
 
     private func cleanupExistingActivities() {
         Task {
@@ -248,23 +303,39 @@ final class WorkoutSessionManager: ObservableObject {
 
     private func playChime() {
         // Play system sound 1005 (Mail Sent) - a pleasant notification sound
-        AudioServicesPlaySystemSound(1005)
+        AudioServicesPlayAlertSound(1005)
     }
 
     // MARK: - Public Control Methods
 
     func startWorkout() {
-        isWorkoutActive = true
-        isPaused = false
-        currentInterval = 1
-        timeRemaining = intervalDuration
-        intervalEndDate = Date().addingTimeInterval(timeRemaining)
-
-        silentAudioPlayer?.play()
-        startLiveActivity()
-        startTimer()
-        saveState()
+    // --- NEW SETUP LOGIC ---
+    // Configure the audio session only once, right before it's needed.
+    if !isAudioSessionConfigured {
+        setupAudioSession()
+        isAudioSessionConfigured = true
     }
+    
+    // Activate the session every time a workout starts
+    do {
+        try AVAudioSession.sharedInstance().setActive(true)
+        print("🎤 Audio Session Activated")
+    } catch {
+        print("❌ Failed to activate audio session: \(error)")
+    }
+    // --- END NEW LOGIC ---
+
+    isWorkoutActive = true
+    isPaused = false
+    currentInterval = 1
+    timeRemaining = intervalDuration
+    intervalEndDate = Date().addingTimeInterval(timeRemaining)
+
+    silentAudioPlayer?.play()
+    startLiveActivity()
+    startTimer()
+    saveState()
+}
 
     func pauseWorkout() {
         timer?.invalidate()
@@ -351,10 +422,6 @@ final class WorkoutSessionManager: ObservableObject {
 
         timeRemaining = max(0, endDate.timeIntervalSinceNow)
 
-        // Always update the live activity to ensure the UI is in sync,
-        // especially for the final tick to 00:00.
-        updateLiveActivityImmediate()
-
         if timeRemaining <= 0 {
             // Interval completed
             playChime()
@@ -375,17 +442,13 @@ final class WorkoutSessionManager: ObservableObject {
         }
     }
 
-    // MARK: - Configuration Methods
-
     func setIntervalDuration(_ duration: TimeInterval) {
-        intervalDuration = duration
+        // This function is now primarily for debugging/testing.
+        // Permanent changes should go through updateWorkoutSettings.
+        self.intervalDuration = duration
         if !isWorkoutActive {
             timeRemaining = duration
         }
-    }
-
-    func setTotalIntervals(_ intervals: Int) {
-        totalIntervals = intervals
     }
 
     // MARK: - Live Activity Management

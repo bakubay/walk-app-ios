@@ -10,9 +10,13 @@ import SwiftData
 
 @main
 struct walkApp: App {
+    // Create the manager once and pass it into the environment
+    @StateObject private var manager = WorkoutSessionManager.shared
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            MainTabView()
+                .environmentObject(manager) // Inject into the environment
         }
         .modelContainer(for: WorkoutRecord.self)
     }
