@@ -9,15 +9,10 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var manager: WorkoutSessionManager
-    @StateObject private var viewModel: SettingsViewModel
 
-    // We need a separate init to work with EnvironmentObject
-    init() {
-        // This is a bit of a workaround to initialize StateObject from an EnvironmentObject
-        // In a real app, you might use a more advanced dependency injection pattern
-        let manager = WorkoutSessionManager.shared
-        _viewModel = StateObject(wrappedValue: SettingsViewModel(manager: manager))
-    }
+    // Local state for editing settings
+    @State private var intervalDurationMinutes: Double = 0.0
+    @State private var totalIntervals: Int = 0
 
     var body: some View {
         NavigationView {
@@ -25,10 +20,10 @@ struct SettingsView: View {
                 // Section for Interval Duration
                 Section(header: Text("Interval Duration")) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("\(Int(viewModel.intervalDurationMinutes)) min \(Int((viewModel.intervalDurationMinutes * 60).truncatingRemainder(dividingBy: 60))) sec")
+                        Text("\(Int(intervalDurationMinutes)) min \(Int((intervalDurationMinutes * 60).truncatingRemainder(dividingBy: 60))) sec")
                             .font(.headline)
-                        
-                        Slider(value: $viewModel.intervalDurationMinutes, in: 0.5...10, step: 0.5) {
+
+                        Slider(value: $intervalDurationMinutes, in: 0.5...10, step: 0.5) {
                             Text("Duration")
                         } minimumValueLabel: {
                             Text("30s")
@@ -41,17 +36,19 @@ struct SettingsView: View {
 
                 // Section for Total Intervals
                 Section(header: Text("Number of Intervals")) {
-                    Stepper(value: $viewModel.totalIntervals, in: 1...30) {
-                        Text("\(viewModel.totalIntervals) intervals")
+                    Stepper(value: $totalIntervals, in: 1...30) {
+                        Text("\(totalIntervals) intervals")
                             .font(.headline)
                     }
                     .padding(.vertical, 8)
                 }
-                
+
                 // Save button as a section
                 Section {
                     Button(action: {
-                        viewModel.save()
+                        // Save the local state back to the manager
+                        let durationInSeconds = intervalDurationMinutes * 60
+                        manager.updateWorkoutSettings(duration: durationInSeconds, intervals: totalIntervals)
                         // Optional: Add some user feedback, like a confirmation message
                     }) {
                         Text("Save Settings")
@@ -59,7 +56,7 @@ struct SettingsView: View {
                             .foregroundColor(Theme.Button.primary)
                     }
                 }
-                
+
                 // Add a footer explaining why settings might be disabled
                 Section {
                     if manager.isWorkoutActive {
@@ -71,7 +68,14 @@ struct SettingsView: View {
             }
             .disabled(manager.isWorkoutActive) // Disable the entire form if a workout is active
             .navigationTitle("Settings")
+            .onAppear(perform: loadSettings)
         }
+    }
+
+    private func loadSettings() {
+        // Load settings from the manager into local state when the view appears
+        self.intervalDurationMinutes = manager.getIntervalDuration() / 60
+        self.totalIntervals = manager.getTotalIntervals()
     }
 }
 

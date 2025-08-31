@@ -119,6 +119,14 @@ final class WorkoutSessionManager: ObservableObject {
         return totalIntervals
     }
 
+    var currentIntervalType: String {
+        if currentInterval % 2 == 1 {
+            return "Fast"
+        } else {
+            return "Slow"
+        }
+    }
+
     // MARK: - State Restoration
     
     private func saveState() {

@@ -18,9 +18,13 @@ struct WorkoutView: View {
             // Timer Display
             TimelineView(.periodic(from: .now, by: 0.1)) { context in
                 VStack(spacing: 20) {
-                    Text("Interval \(manager.currentInterval)")
+                    Text("Interval \(manager.currentInterval) of \(manager.getTotalIntervals())")
                         .font(.title2)
                         .foregroundColor(Theme.champagneGold)
+
+                    Text(manager.currentIntervalType)
+                        .font(.largeTitle)
+                        .foregroundColor(manager.currentIntervalType == "Fast" ? Theme.accentRed : Theme.champagneGold)
 
                     let timeToDisplay = calculateTimeToDisplay(contextDate: context.date)
                     Text(formatTime(timeToDisplay))
