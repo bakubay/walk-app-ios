@@ -41,36 +41,18 @@ struct walk_liveLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: walk_liveAttributes.self) { context in
             // MARK: - Lock Screen / Banner UI
-            VStack(spacing: 12) {
-                HStack {
-                    Label {
-                        Text("Interval \(context.state.currentInterval)/\(context.state.totalIntervals)")
-                    } icon: {
-                        Image(systemName: "figure.walk")
-                    }
-                    .font(.body.weight(.medium))
-
-                    Spacer()
-
-                    TimerView(endDate: context.state.endDate, isPaused: context.state.isPaused, timeRemaining: context.state.timeRemaining, font: .title3, weight: .semibold)
-                }
-                    
-                let progress = calculateProgress(context: context)
-                ProgressView(value: progress)
-                    .progressViewStyle(.linear)
-                    .tint(Color(hex: "#317039")) // Emerald Green from theme
-            }
-            .padding()
-            .activityBackgroundTint(Color.black.opacity(0.8))
-            .foregroundColor(Color.white)
-
-        } dynamicIsland: { context in
+            LockScreenView(context: context)
+                .padding()
+                .activityBackgroundTint(Color.black.opacity(0.8))
+                .foregroundColor(Color.white)
+        }
+        dynamicIsland: { context in
             // MARK: - Dynamic Island UI
             DynamicIsland {
                 // Expanded UI
                 DynamicIslandExpandedRegion(.leading) {
                     Label {
-                        Text("\(context.state.currentInterval)/\(context.state.totalIntervals)")
+                        Text("Walking")
                     } icon: {
                         Image(systemName: "figure.walk")
                     }
@@ -78,20 +60,17 @@ struct walk_liveLiveActivity: Widget {
                 }
                 
                 DynamicIslandExpandedRegion(.trailing) {
-                    TimerView(endDate: context.state.endDate, isPaused: context.state.isPaused, timeRemaining: context.state.timeRemaining, font: .title3, weight: .semibold)
+                    TimerView(context: context, font: .title3, weight: .semibold)
                 }
                 
                 DynamicIslandExpandedRegion(.bottom) {
-                    let progress = calculateProgress(context: context)
-                    ProgressView(value: progress)
-                        .progressViewStyle(.linear)
-                        .tint(Color(hex: "#317039")) // Emerald Green from theme
+                    LiveProgressView(context: context)
                 }
             } compactLeading: {
                 Image(systemName: "figure.walk")
                     .foregroundColor(Color(hex: "#317039")) // Emerald Green from theme
             } compactTrailing: {
-                TimerView(endDate: context.state.endDate, isPaused: context.state.isPaused, timeRemaining: context.state.timeRemaining, font: .caption, weight: .medium)
+                TimerView(context: context, font: .caption, weight: .medium)
             } minimal: {
                 Image(systemName: "figure.walk")
                     .foregroundColor(Color(hex: "#317039")) // Emerald Green from theme
@@ -100,64 +79,94 @@ struct walk_liveLiveActivity: Widget {
             .keylineTint(Color(hex: "#317039")) // Emerald Green from theme
         }
     }
-    
-    private func calculateProgress(context: ActivityViewContext<walk_liveAttributes>) -> Double {
-        let totalDuration = context.attributes.intervalDuration
-        guard totalDuration > 0 else { return 0 }
-        let remainingTime = context.state.timeRemaining
-        return (totalDuration - remainingTime) / totalDuration
-    }
 }
 
-// MARK: - Reusable Timer View
-private struct TimerView: View {
-    let endDate: Date
-    let isPaused: Bool
-    let timeRemaining: TimeInterval
-    let font: Font
-    let weight: Font.Weight
+// MARK: - Reusable Views
+
+private struct LockScreenView: View {
+    let context: ActivityViewContext<walk_liveAttributes>
 
     var body: some View {
-        Group {
-            if isPaused {
-                let minutes = Int(timeRemaining) / 60
-                let seconds = Int(timeRemaining) % 60
-                Text(String(format: "%02d:%02d", minutes, seconds))
-            } else {
-                Text(timerInterval: Date()...endDate, countsDown: true)
+        VStack(spacing: 12) {
+            HStack {
+                Label {
+                    Text("Interval Walking")
+                } icon: {
+                    Image(systemName: "figure.walk")
+                }
+                .font(.body.weight(.medium))
+
+                Spacer()
+
+                TimerView(context: context, font: .title3, weight: .semibold)
             }
+
+            LiveProgressView(context: context)
         }
-        .font(font.monospacedDigit().weight(weight))
-        .contentTransition(.numericText())
     }
 }
 
+private struct TimerView: View {
+    let context: ActivityViewContext<walk_liveAttributes>
+    var font: Font = .body
+    var weight: Font.Weight = .regular
+
+    var body: some View {
+        if context.state.isPaused {
+            Text("Let's walk! 🚶‍♀️")
+                .font(font.weight(weight))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+        } else {
+            Text(timerInterval: context.state.workoutStartDate...context.state.workoutEndDate, countsDown: context.state.countsDown)
+                .font(font.monospacedDigit().weight(weight))
+                .contentTransition(.numericText())
+        }
+    }
+}
+
+private struct LiveProgressView: View {
+    let context: ActivityViewContext<walk_liveAttributes>
+
+    var body: some View {
+        ProgressView(
+            timerInterval: context.state.workoutStartDate...context.state.workoutEndDate,
+            countsDown: false, // Progress bar fills up as workout progresses
+            label: { Text("") },
+            currentValueLabel: { Text("") }
+        )
+        .progressViewStyle(.linear)
+        .tint(Color(hex: "#317039"))
+        .scaleEffect(x: 1, y: 1.5, anchor: .center)
+    }
+}
+
+
 // MARK: - Preview Provider
-// This provides a working preview in Xcode, which is crucial for UI development.
 #Preview("Live Activity", as: .content, using: walk_liveAttributes.preview) {
    walk_liveLiveActivity()
 } contentStates: {
     walk_liveAttributes.ContentState(
-        emoji: "🏃‍♂️",
-        timeRemaining: 150,
-        currentInterval: 1,
-        totalIntervals: 10,
         isPaused: false,
-        endDate: Date().addingTimeInterval(150)
+        workoutStartDate: Date().addingTimeInterval(-60),
+        workoutEndDate: Date().addingTimeInterval(1740), // 30 minutes total
+        pauseDate: nil,
+        totalPausedTime: 0,
+        countsDown: true
     )
     walk_liveAttributes.ContentState(
-        emoji: "⏸️",
-        timeRemaining: 90,
-        currentInterval: 2,
-        totalIntervals: 10,
         isPaused: true,
-        endDate: Date().addingTimeInterval(90) // This would be nil in reality, but needed for preview
+        workoutStartDate: Date().addingTimeInterval(-240),
+        workoutEndDate: Date().addingTimeInterval(1560), // 30 minutes total
+        pauseDate: Date(),
+        totalPausedTime: 0,
+        countsDown: true
     )
 }
 
 // Add a preview instance to the attributes for easier previewing
 extension walk_liveAttributes {
     static var preview: walk_liveAttributes {
-        walk_liveAttributes(name: "Interval Walking", intervalDuration: 180)
+        walk_liveAttributes(name: "Interval Walking", intervalDuration: 180, totalIntervals: 10)
     }
 }

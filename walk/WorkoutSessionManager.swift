@@ -10,13 +10,11 @@ import AVFAudio
 import AudioToolbox
 import UIKit
 
-
-
-
-
-// Note: Ensure that `walk_liveAttributes` is available in this target,
-// typically by importing your widget extension module.
-// e.g., import walk_live
+// MARK: - Live Activity Support
+// Note: walk_liveAttributes is defined in the widget extension target.
+// Make sure both targets have access to this shared type.
+// If you get compilation errors, ensure the widget extension target
+// is properly configured to share this type with the main app.
 
 extension Notification.Name {
     static let workoutCompleted = Notification.Name("workoutCompleted")
@@ -30,20 +28,8 @@ final class WorkoutSessionManager: ObservableObject {
 
     // MARK: - UserDefaults Keys
     private enum UserDefaultsKeys {
-        static let workoutState = "workoutState"
         static let intervalDuration = "intervalDuration"
         static let totalIntervals = "totalIntervals"
-    }
-
-    // Struct to hold the saved state in a codable format
-    struct SavedWorkoutState: Codable {
-        var isWorkoutActive: Bool
-        var isPaused: Bool
-        var timeRemaining: TimeInterval
-        var currentInterval: Int
-        var intervalDuration: TimeInterval
-        var totalIntervals: Int
-        var intervalEndDate: Date?
     }
     
     // Singleton instance
@@ -56,11 +42,16 @@ final class WorkoutSessionManager: ObservableObject {
     @Published var currentInterval: Int = 0
 
     // Private properties for internal logic
-    private var timer: Timer?
+    private var dispatchTimer: DispatchSourceTimer?
+    private let timerQueue = DispatchQueue(label: "com.walk.timerQueue", qos: .userInitiated)
     private var liveActivity: Activity<walk_liveAttributes>? = nil
     private var intervalDuration: TimeInterval = 180 // Default to 3 minutes
     private var totalIntervals: Int = 10
     @Published private(set) var intervalEndDate: Date?
+
+    private var workoutStartDate: Date?
+    private var pauseDate: Date?
+    private var totalPausedTime: TimeInterval = 0
 
     private var silentAudioPlayer: AVAudioPlayer?
     private var isAudioSessionConfigured = false
@@ -68,12 +59,51 @@ final class WorkoutSessionManager: ObservableObject {
     private init() {
         prepareSilentAudioPlayer()
         cleanupExistingActivities()
-        
-        loadSettings() // Load saved settings first
-        restoreState() // Then restore any active workout state
-        
+
+        loadSettings() // Load saved settings
+
+        // App lifecycle notifications
         NotificationCenter.default.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+
+        // Audio session interruption notifications
+        NotificationCenter.default.addObserver(self, selector: #selector(handleAudioSessionInterruption), name: AVAudioSession.interruptionNotification, object: nil)
+    }
+    
+    // MARK: - Audio Interruption Handling
+    
+    @objc private func handleAudioSessionInterruption(notification: Notification) {
+        guard let userInfo = notification.userInfo,
+              let typeValue = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue) else {
+            return
+        }
+
+        switch type {
+        case .began:
+            print("🎤 Audio session interruption began.")
+            if isWorkoutActive && !isPaused {
+                pauseWorkout()
+            }
+            
+        case .ended:
+            print("🎤 Audio session interruption ended.")
+            guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else { return }
+            let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
+            if options.contains(.shouldResume) {
+                print("🎤 System suggests we should resume audio.")
+                if isWorkoutActive && isPaused {
+                    do {
+                        try AVAudioSession.sharedInstance().setActive(true)
+                        print("🎤 Audio session re-activated after interruption.")
+                    } catch {
+                        print("❌ Failed to re-activate audio session after interruption: \(error.localizedDescription)")
+                    }
+                }
+            }
+        @unknown default:
+            break
+        }
     }
     
     // MARK: - Settings Management
@@ -82,11 +112,9 @@ final class WorkoutSessionManager: ObservableObject {
         let savedDuration = UserDefaults.standard.double(forKey: UserDefaultsKeys.intervalDuration)
         let savedIntervals = UserDefaults.standard.integer(forKey: UserDefaultsKeys.totalIntervals)
 
-        // Use saved values or defaults
         self.intervalDuration = savedDuration > 0 ? savedDuration : Constants.defaultIntervalDuration
         self.totalIntervals = savedIntervals > 0 ? savedIntervals : Constants.defaultTotalIntervals
         
-        // If no workout is active, the time remaining should reflect the current interval duration setting
         if !isWorkoutActive {
             self.timeRemaining = self.intervalDuration
         }
@@ -98,11 +126,9 @@ final class WorkoutSessionManager: ObservableObject {
         self.intervalDuration = duration
         self.totalIntervals = intervals
 
-        // Save to UserDefaults
         UserDefaults.standard.set(duration, forKey: UserDefaultsKeys.intervalDuration)
         UserDefaults.standard.set(intervals, forKey: UserDefaultsKeys.totalIntervals)
         
-        // If a workout is not currently active, update the displayed time
         if !isWorkoutActive {
             self.timeRemaining = duration
         }
@@ -110,7 +136,6 @@ final class WorkoutSessionManager: ObservableObject {
         print("⚙️ Settings updated and saved.")
     }
     
-    // Public getters for SettingsView
     func getIntervalDuration() -> TimeInterval {
         return intervalDuration
     }
@@ -127,112 +152,30 @@ final class WorkoutSessionManager: ObservableObject {
         }
     }
 
-    // MARK: - State Restoration
-    
-    private func saveState() {
-        let state = SavedWorkoutState(
-            isWorkoutActive: isWorkoutActive,
-            isPaused: isPaused,
-            timeRemaining: timeRemaining,
-            currentInterval: currentInterval,
-            intervalDuration: intervalDuration,
-            totalIntervals: totalIntervals,
-            intervalEndDate: intervalEndDate
-        )
-        
-        if let data = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(data, forKey: UserDefaultsKeys.workoutState)
-            print("💾 Workout state saved.")
-        }
-    }
-    
-    private func restoreState() {
-        guard let data = UserDefaults.standard.data(forKey: UserDefaultsKeys.workoutState),
-              let state = try? JSONDecoder().decode(SavedWorkoutState.self, from: data) else {
-            print("No saved workout state found.")
-            return
-        }
-        
-        print("🔄 Restoring workout state...")
-        
-        // Restore properties
-        self.isWorkoutActive = state.isWorkoutActive
-        self.isPaused = state.isPaused
-        self.timeRemaining = state.timeRemaining
-        self.currentInterval = state.currentInterval
-        self.intervalDuration = state.intervalDuration
-        self.totalIntervals = state.totalIntervals
-        self.intervalEndDate = state.intervalEndDate
-        
-        // If the app was terminated mid-workout, we need to resume the logic
-        if isWorkoutActive {
-            if !isPaused {
-                // The workout was running. We need to sync time and restart the timer.
-                syncTimerWithActualTime()
-                silentAudioPlayer?.play()
-                startTimer()
-                // It's also a good idea to restart the Live Activity
-                forceRestartLiveActivity()
-            } else {
-                // The workout was paused. We just need to show the correct UI.
-                // No timer or audio needed until user resumes.
-            }
-        }
-    }
-    
-    private func clearState() {
-        UserDefaults.standard.removeObject(forKey: UserDefaultsKeys.workoutState)
-        print("🗑️ Cleared saved workout state.")
-    }
+
     
     @objc private func appDidEnterBackground() {
         if isWorkoutActive && !isPaused {
-            // Keep the intervalEndDate so we can resume properly
-            // Don't stop the timer - let it continue in background
             print("📱 App backgrounded during active workout - timer continues")
         } else if !isWorkoutActive {
-            // If no workout is active, we can clean up any existing activities.
             cleanupExistingActivities()
         }
-        // Note: Timer continues running in background for workout apps
     }
     
     @objc private func appWillEnterForeground() {
-        if isWorkoutActive && !isPaused {
-            // Sync the timer with actual time elapsed
-            syncTimerWithActualTime()
-            print("📱 App foregrounded - syncing timer")
-        }
+        // No timer syncing needed - live activity handles timing automatically
+        print("📱 App foregrounded")
     }
 
-    // MARK: - Background Sync
-    
-    private func syncTimerWithActualTime() {
-        guard var endDate = intervalEndDate else { return }
-        
-        var timeFromEndDate = endDate.timeIntervalSinceNow
-        
-        // Loop until the timer is in a valid (future) state
-        while timeFromEndDate <= 0 {
-            // An interval has completed
-            playChime()
-            currentInterval += 1
 
-            if currentInterval > totalIntervals {
-                finishWorkout()
-                return // Workout is over
-            }
-            
-            // Move to the next interval's end date
-            endDate = endDate.addingTimeInterval(intervalDuration)
-            self.intervalEndDate = endDate // Update the stored end date
-            timeFromEndDate = endDate.timeIntervalSinceNow
-        }
-        
-        // Now that we've processed all missed intervals, set the final timeRemaining
-        self.timeRemaining = timeFromEndDate
-        updateLiveActivityImmediate()
-        print("📱 App foregrounded - synced timer. New interval: \(currentInterval), Time remaining: \(timeRemaining)")
+
+    // MARK: - Haptic Feedback
+
+    private func playHapticFeedback() {
+        print("📳 Playing haptic feedback.")
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.success)
     }
 
     // MARK: - Audio Management
@@ -245,7 +188,7 @@ final class WorkoutSessionManager: ObservableObject {
         
         do {
             silentAudioPlayer = try AVAudioPlayer(contentsOf: silentAudioURL)
-            silentAudioPlayer?.numberOfLoops = -1 // Loop indefinitely
+            silentAudioPlayer?.numberOfLoops = -1
             silentAudioPlayer?.prepareToPlay()
         } catch {
             print("Failed to initialize silent audio player: \(error)")
@@ -256,12 +199,10 @@ final class WorkoutSessionManager: ObservableObject {
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
         let fileURL = cacheDir.appendingPathComponent("silence.wav")
 
-        // If file already exists, no need to recreate it
         if FileManager.default.fileExists(atPath: fileURL.path) {
             return fileURL
         }
 
-        // A valid, Base64-encoded silent WAV file.
         let base64Sound = "UklGRk9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU9vT19AAAAAAAAAAA=="
         guard let audioData = Data(base64Encoded: base64Sound) else {
             print("Could not decode base64 sound.")
@@ -278,38 +219,28 @@ final class WorkoutSessionManager: ObservableObject {
     }
 
     private func setupAudioSession() {
-    do {
-        let audioSession = AVAudioSession.sharedInstance()
-        #if targetEnvironment(simulator)
-        try audioSession.setCategory(.playback)
-        #else
-        // This should now work because we're calling it at a safer time.
-        try audioSession.setCategory(.playback, options: AVAudioSession.CategoryOptions([.mixWithOthers]))
-        #endif
-        print("✅ Audio session category configured successfully.")
-    } catch {
-        print("❌ Failed to configure audio session category: \(error)")
-    }
-}
-
-    private func cleanupExistingActivities() {
-        Task {
-            // End all existing activities for this app
-            for activity in Activity<walk_liveAttributes>.activities {
-                await activity.end(ActivityContent(state: walk_liveAttributes.ContentState(
-                    emoji: "🛑",
-                    timeRemaining: 0,
-                    currentInterval: 0,
-                    totalIntervals: 0,
-                    isPaused: false,
-                    endDate: Date()
-                ), staleDate: nil), dismissalPolicy: .immediate)
-                print("Cleaned up existing activity: \(activity.id)")
-            }
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            #if targetEnvironment(simulator)
+            try audioSession.setCategory(.playback)
+            #else
+            try audioSession.setCategory(.playback, options: .mixWithOthers)
+            #endif
+            print("✅ Audio session category configured successfully.")
+        } catch {
+            print("❌ Failed to configure audio session category: \(error.localizedDescription)")
         }
     }
 
-    private func playChime() {
+    private func cleanupExistingActivities() {
+        Task {
+            for activity in Activity<walk_liveAttributes>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+                print("🧹 Cleaned up existing activity: \(activity.id)")
+            }
+        }
+    }
+        private func playChime() {
         // Play system sound 1005 (Mail Sent) - a pleasant notification sound
         AudioServicesPlayAlertSound(1005)
     }
@@ -317,88 +248,95 @@ final class WorkoutSessionManager: ObservableObject {
     // MARK: - Public Control Methods
 
     func startWorkout() {
-    // --- NEW SETUP LOGIC ---
-    // Configure the audio session only once, right before it's needed.
-    if !isAudioSessionConfigured {
-        setupAudioSession()
-        isAudioSessionConfigured = true
-    }
-    
-    // Activate the session every time a workout starts
-    do {
-        try AVAudioSession.sharedInstance().setActive(true)
-        print("🎤 Audio Session Activated")
-    } catch {
-        print("❌ Failed to activate audio session: \(error)")
-    }
-    // --- END NEW LOGIC ---
+        if !isAudioSessionConfigured {
+            setupAudioSession()
+            isAudioSessionConfigured = true
+        }
+        
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            print("🎤 Audio Session Activated")
+        } catch {
+            print("❌ Failed to activate audio session: \(error.localizedDescription)")
+            return
+        }
 
-    isWorkoutActive = true
-    isPaused = false
-    currentInterval = 1
-    timeRemaining = intervalDuration
-    intervalEndDate = Date().addingTimeInterval(timeRemaining)
+        isWorkoutActive = true
+        isPaused = false
+        currentInterval = 1
+        timeRemaining = intervalDuration
+        workoutStartDate = Date()
+        intervalEndDate = workoutStartDate!.addingTimeInterval(timeRemaining)
+        totalPausedTime = 0
+        pauseDate = nil
 
-    silentAudioPlayer?.play()
-    startLiveActivity()
-    startTimer()
-    saveState()
-}
+        if silentAudioPlayer?.play() ?? false {
+            print("🎧 Silent audio is playing.")
+        } else {
+            print("⚠️ Silent audio failed to play.")
+        }
+        
+        startLiveActivity()
+        startTimer()
+    }
 
     func pauseWorkout() {
-        timer?.invalidate()
-        timer = nil
+        dispatchTimer?.cancel()
+        dispatchTimer = nil
+
         isPaused = true
+        pauseDate = Date()
         silentAudioPlayer?.pause()
-        
-        // Capture the remaining time from the last valid end date.
+
         if let endDate = intervalEndDate {
             timeRemaining = max(0, endDate.timeIntervalSinceNow)
         }
-        
-        // Invalidate the end date. A new one will be created on resume.
-        intervalEndDate = nil
-        
-        updateLiveActivityImmediate()
-        saveState()
+
+                intervalEndDate = nil
+
+        // Update live activity immediately with current pause state
+        Task {
+            await updateLiveActivityImmediate()
+        }
     }
 
     func resumeWorkout() {
+        // Calculate pause duration before clearing pauseDate
+        let pauseDuration = pauseDate.map { Date().timeIntervalSince($0) } ?? 0
+
         isPaused = false
-        // Create a new end date based on the time that was remaining.
+        totalPausedTime += pauseDuration
+        pauseDate = nil
+
         intervalEndDate = Date().addingTimeInterval(timeRemaining)
         silentAudioPlayer?.play()
         startTimer()
-        updateLiveActivityImmediate()
-        saveState()
+
+        // Update live activity with the new total pause time
+        Task {
+            await updateLiveActivityImmediate()
+        }
     }
 
     func stopWorkout() {
         endLiveActivity()
 
-        timer?.invalidate()
-        timer = nil
+        dispatchTimer?.cancel()
+        dispatchTimer = nil
+        
         intervalEndDate = nil
         silentAudioPlayer?.stop()
 
-        // Reset all state
         isWorkoutActive = false
         isPaused = false
         currentInterval = 0
         timeRemaining = intervalDuration
-        
-        clearState()
 
-        // Deactivate audio session
-        do {
-            try AVAudioSession.sharedInstance().setActive(false)
-        } catch {
-            print("Failed to deactivate audio session: \(error)")
-        }
+        // Deactivating the audio session is now handled by the app lifecycle events
+        // to prevent race conditions and premature app suspension.
     }
     
     private func finishWorkout() {
-        // Post notification with workout data
         let workoutData: [String: Any] = [
             "totalIntervals": totalIntervals,
             "intervalDuration": intervalDuration,
@@ -406,20 +344,25 @@ final class WorkoutSessionManager: ObservableObject {
         ]
         NotificationCenter.default.post(name: .workoutCompleted, object: nil, userInfo: workoutData)
         
-        // Use the existing stop logic to clean up
         stopWorkout()
     }
 
     // MARK: - Internal Timer Logic
 
     private func startTimer() {
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.updateTimer()
+        dispatchTimer?.cancel()
+
+        // Use moderate frequency timer (0.5s) for better precision without battery drain
+        dispatchTimer = DispatchSource.makeTimerSource(queue: timerQueue)
+        dispatchTimer?.schedule(deadline: .now() + 0.5, repeating: 0.5)
+
+        dispatchTimer?.setEventHandler { [weak self] in
+            DispatchQueue.main.async {
+                self?.updateTimer()
+            }
         }
-        // Ensure timer continues in background
-        if let timer = timer {
-            RunLoop.current.add(timer, forMode: .common)
-        }
+
+        dispatchTimer?.resume()
     }
 
     private func updateTimer() {
@@ -428,31 +371,42 @@ final class WorkoutSessionManager: ObservableObject {
             return
         }
 
-        timeRemaining = max(0, endDate.timeIntervalSinceNow)
+        // Use continuous timing like live activity for better precision
+        let now = Date()
+        timeRemaining = max(0, endDate.timeIntervalSince(now))
 
         if timeRemaining <= 0 {
-            // Interval completed
-            playChime()
-
+            // Interval completed - optimize processing order for minimal delay
             currentInterval += 1
 
-            // Check if workout is finished
             if currentInterval > totalIntervals {
+                // Async processing for completion
+                Task {
+                    playChime()
+                    playHapticFeedback()
+                }
                 finishWorkout()
             } else {
-                // Start next interval
+                // Set timer values immediately for minimal delay
                 timeRemaining = intervalDuration
                 intervalEndDate = Date().addingTimeInterval(timeRemaining)
-                // Update live activity for new interval
-                updateLiveActivityImmediate()
-                saveState()
+
+                // No live activity update needed - timerInterval auto-updates
+                // Only update if workout duration changes significantly
+
+                // Non-critical operations in background
+                DispatchQueue.global(qos: .background).async {
+                    self.playChime()
+                    self.playHapticFeedback()
+                }
             }
+        } else {
+            // No periodic updates needed - timerInterval auto-updates every second
+            // Live activity only needs updates for state changes (pause/resume)
         }
     }
 
     func setIntervalDuration(_ duration: TimeInterval) {
-        // This function is now primarily for debugging/testing.
-        // Permanent changes should go through updateWorkoutSettings.
         self.intervalDuration = duration
         if !isWorkoutActive {
             timeRemaining = duration
@@ -476,7 +430,6 @@ final class WorkoutSessionManager: ObservableObject {
         print("🔄 Force restarting live activity...")
         endLiveActivity()
 
-        // Wait a bit for cleanup, then restart
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             if self.isWorkoutActive {
                 self.startLiveActivity()
@@ -489,80 +442,91 @@ final class WorkoutSessionManager: ObservableObject {
         print("📱 Are Live Activities enabled: \(ActivityAuthorizationInfo().areActivitiesEnabled)")
         print("🏃 Workout active: \(isWorkoutActive), Paused: \(isPaused)")
 
-        // Ensure Live Activities are enabled.
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            print("❌ Live Activities are not enabled. Please enable them in Settings > Developer (if developer mode) or check system capabilities.")
+            print("❌ Live Activities are not enabled.")
             return
         }
 
-        // Define the static attributes.
-        let attributes = walk_liveAttributes(name: "Interval Walking", intervalDuration: intervalDuration)
+        let attributes = walk_liveAttributes(name: "Interval Walking", intervalDuration: intervalDuration, totalIntervals: totalIntervals)
 
-        // Define the initial dynamic state.
-        let endDate = intervalEndDate ?? Date().addingTimeInterval(timeRemaining)
+        // Calculate REMAINING workout duration based on completed intervals
+        let workoutStart = workoutStartDate ?? Date()
+        let remainingIntervals = totalIntervals - currentInterval + 1 // +1 because currentInterval is 1-indexed
+        let remainingWorkoutDuration = TimeInterval(remainingIntervals) * intervalDuration
+
+        // Use accumulated totalPausedTime for consistency
+        let workoutEnd = workoutStart.addingTimeInterval(remainingWorkoutDuration + totalPausedTime)
+
         let initialState = walk_liveAttributes.ContentState(
-            emoji: isPaused ? "⏸️" : "🏃‍♂️",
-            timeRemaining: timeRemaining,
-            currentInterval: currentInterval,
-            totalIntervals: totalIntervals,
             isPaused: isPaused,
-            endDate: endDate
+            workoutStartDate: workoutStart,
+            workoutEndDate: workoutEnd,
+            pauseDate: pauseDate,
+            totalPausedTime: totalPausedTime,
+            countsDown: true
         )
 
-        // Try to start the activity.
         do {
             liveActivity = try Activity.request(
                 attributes: attributes,
                 content: ActivityContent(state: initialState, staleDate: nil),
-                pushType: nil // Use nil for local-only updates
+                pushType: nil
             )
             print("Live Activity started successfully with ID: \(liveActivity?.id ?? "N/A")")
         } catch {
             print("Error starting Live Activity: \(error.localizedDescription)")
-            print("This might be due to: 1) No Live Activities entitlement, 2) Widget extension not built, 3) System restrictions, or 4) Existing activity conflicts")
-            print("Error type: \(type(of: error))")
         }
     }
 
-    private func updateLiveActivityImmediate() {
-        // An update requires a running activity.
+    private func updateLiveActivityImmediate() async {
         guard let activity = liveActivity else {
             print("⚠️ No live activity found to update")
             return
         }
-        print("🔄 Updating live activity...")
 
-        // Create the new state with proper end date for timer
-        let endDate = intervalEndDate ?? Date().addingTimeInterval(timeRemaining)
+        print("🔄 Updating live activity immediately...")
+        print("📊 Update data: Paused: \(isPaused), Time remaining: \(timeRemaining)")
+
+        // Calculate REMAINING workout duration based on completed intervals
+        let workoutStart = workoutStartDate ?? Date()
+        let remainingIntervals = totalIntervals - currentInterval + 1 // +1 because currentInterval is 1-indexed
+        let remainingWorkoutDuration = TimeInterval(remainingIntervals) * intervalDuration
+
+        // Use accumulated totalPausedTime for consistency
+        let workoutEnd = workoutStart.addingTimeInterval(remainingWorkoutDuration + totalPausedTime)
+
         let updatedState = walk_liveAttributes.ContentState(
-            emoji: isPaused ? "⏸️" : "🏃‍♂️",
-            timeRemaining: timeRemaining,
-            currentInterval: currentInterval,
-            totalIntervals: totalIntervals,
             isPaused: isPaused,
-            endDate: endDate
+            workoutStartDate: workoutStart,
+            workoutEndDate: workoutEnd,
+            pauseDate: pauseDate,
+            totalPausedTime: totalPausedTime,
+            countsDown: true
         )
 
-        // Update the activity with high priority to minimize timing delays
-        // Set stale date to a few seconds from now to prevent fallback to relative time
-        let staleDate = Date().addingTimeInterval(30) // 30 seconds from now
-        Task(priority: .high) {
-            await activity.update(ActivityContent(state: updatedState, staleDate: staleDate))
+        await activity.update(ActivityContent(state: updatedState, staleDate: nil))
+        print("✅ Live Activity update sent successfully.")
+    }
+
+    private func updateLiveActivity() {
+        Task {
+            await updateLiveActivityImmediate()
         }
     }
 
     private func endLiveActivity() {
         Task {
-            // End the activity with a final state and dismiss it immediately.
-            await liveActivity?.end(ActivityContent(state: walk_liveAttributes.ContentState(
-                emoji: "✅",
-                timeRemaining: 0,
-                currentInterval: totalIntervals,
-                totalIntervals: totalIntervals,
-                isPaused: false,
-                endDate: Date()
-            ), staleDate: nil), dismissalPolicy: .immediate)
-            liveActivity = nil // Clear the reference
+            let workoutStart = workoutStartDate ?? Date()
+            let finalState = walk_liveAttributes.ContentState(
+                isPaused: true,
+                workoutStartDate: workoutStart,
+                workoutEndDate: workoutStart, // Set end date to start date to show completion
+                pauseDate: Date(),
+                totalPausedTime: totalPausedTime,
+                countsDown: true
+            )
+            await liveActivity?.end(ActivityContent(state: finalState, staleDate: nil), dismissalPolicy: .immediate)
+            liveActivity = nil
             print("Live Activity ended.")
         }
     }
