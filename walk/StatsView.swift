@@ -17,19 +17,19 @@ struct StatsView: View {
                 title: "Current Streak",
                 value: "\(currentStreak) Days",
                 icon: "flame.fill",
-                color: Theme.accentGold
+                color: Theme.secondary
             )
             StatBox(
                 title: "Longest Streak",
                 value: "\(longestStreak) Days",
                 icon: "crown.fill",
-                color: Theme.sapphireBlue
+                color: Theme.primary
             )
             StatBox(
                 title: "Total Workouts",
                 value: "\(workouts.count)",
                 icon: "figure.walk",
-                color: Theme.accentRed
+                color: Theme.accent
             )
         }
         .padding(.vertical, Theme.Padding.vertical)
@@ -113,16 +113,16 @@ struct StatBox: View {
                 Text(value)
                     .font(.title3)
                     .fontWeight(.bold)
-                    .foregroundColor(Theme.primaryText)
+                    .foregroundColor(Theme.textPrimary)
             }
             Spacer()
         }
         .padding(Theme.Spacing.compact)
-        .background(Theme.Background.secondary)
+        .background(Theme.backgroundSecondary)
         .cornerRadius(Theme.Spacing.tight)
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Spacing.tight)
-                .stroke(Theme.Background.tertiary, lineWidth: 1)
+                .stroke(Theme.backgroundTertiary, lineWidth: 1)
         )
     }
 }
@@ -130,13 +130,13 @@ struct StatBox: View {
 #Preview {
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = try! ModelContainer(for: WorkoutRecord.self, configurations: config)
-    
+
     let record1 = WorkoutRecord(date: Date().addingTimeInterval(-86400 * 2), totalIntervals: 5, intervalDuration: 180)
     let record2 = WorkoutRecord(date: Date().addingTimeInterval(-86400), totalIntervals: 5, intervalDuration: 180)
     let record3 = WorkoutRecord(date: Date(), totalIntervals: 5, intervalDuration: 180)
 
-    return StatsView(workouts: [record1, record2, record3])
+    StatsView(workouts: [record1, record2, record3])
         .modelContainer(container)
         .padding()
-        .background(Theme.Background.primary)
+        .background(Theme.background)
 }

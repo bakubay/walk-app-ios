@@ -6,78 +6,96 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct WorkoutView: View {
     @EnvironmentObject private var manager: WorkoutSessionManager
     @Environment(\.dismiss) private var dismiss
+    @State private var showOnboarding = false
+
+    @Query(sort: \WorkoutRecord.date, order: .reverse) private var allWorkouts: [WorkoutRecord]
 
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-
-            // Timer Display
-            TimelineView(.periodic(from: .now, by: 0.1)) { context in
-                VStack(spacing: 20) {
-                    Text("Interval \(manager.currentInterval) of \(manager.getTotalIntervals())")
+        VStack(spacing: 0) {
+            // Header with streak and help button
+            HStack {
+                if currentStreak > 0 {
+                    StreakIndicator(streak: currentStreak)
+                } else {
+                    Spacer()
+                }
+                
+                Spacer()
+                
+                Button(action: {
+                    showOnboarding = true
+                }) {
+                    Image(systemName: "questionmark.circle")
                         .font(.title2)
-                        .foregroundColor(Theme.champagneGold)
-
-                    Text(manager.currentIntervalType)
-                        .font(.largeTitle)
-                        .foregroundColor(manager.currentIntervalType == "Fast" ? Theme.accentRed : Theme.champagneGold)
-
-                    let timeToDisplay = calculateTimeToDisplay(contextDate: context.date)
-                    Text(formatTime(timeToDisplay))
-                        .font(.system(size: 72, weight: .bold, design: .monospaced))
-                        .foregroundColor(manager.isWorkoutActive ? Theme.primaryText : Theme.champagneGold)
-
-                    if manager.isPaused {
-                        Text("PAUSED")
-                            .font(.title)
-                            .foregroundColor(Theme.State.warning)
-                    }
+                        .foregroundColor(Theme.primary)
                 }
             }
-
+            .padding(.horizontal, Theme.Spacing.section)
+            .padding(.top, Theme.Spacing.compact)
+            
             Spacer()
-
-            // Control Buttons
-            VStack(spacing: 20) {
-                HStack(spacing: 20) {
-                    Button(action: {
-                        if manager.isPaused {
-                            manager.resumeWorkout()
-                        } else {
-                            manager.pauseWorkout()
-                        }
-                    }) {
-                        Text(manager.isPaused ? "Resume" : "Pause")
-                            .font(.title2)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(manager.isPaused ? Theme.sapphireBlue : Theme.champagneGold)
-                            .cornerRadius(12)
-                    }
-
-                    Button(action: {
-                        manager.stopWorkout()
-                        dismiss() // Dismiss the view when workout is stopped
-                    }) {
-                        Text("Stop")
-                            .font(.title2)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Theme.Button.destructive)
-                            .cornerRadius(12)
-                    }
+            
+            // Main workout interface
+            VStack(spacing: Theme.Spacing.section) {
+                if !manager.isWorkoutActive {
+                    // Start workout state
+                    StartWorkoutView()
+                } else {
+                    // Active workout state
+                    ActiveWorkoutView()
                 }
-                .padding(.horizontal)
+            }
+            
+            Spacer()
+            
+            // Control buttons
+            if manager.isWorkoutActive {
+                WorkoutControlsView()
+            } else {
+                Button("Start Workout") {
+                    manager.startWorkout()
+                }
+                .buttonStyle(LargeWorkoutButtonStyle())
+                .padding(.horizontal, Theme.Spacing.section)
+                .padding(.bottom, Theme.Spacing.section)
             }
         }
-        .padding()
-        .navigationBarBackButtonHidden(true) // Hide the back button
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView()
+        }
+    }
+
+    private var currentStreak: Int {
+        guard !allWorkouts.isEmpty else { return 0 }
+
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        
+        let workoutDays = Set(allWorkouts.map { calendar.startOfDay(for: $0.date) })
+
+        var streak = 0
+        var dateToCheck = today
+
+        if !workoutDays.contains(today) {
+            dateToCheck = calendar.date(byAdding: .day, value: -1, to: today)!
+            if !workoutDays.contains(dateToCheck) {
+                return 0
+            }
+        }
+
+        while workoutDays.contains(dateToCheck) {
+            streak += 1
+            dateToCheck = calendar.date(byAdding: .day, value: -1, to: dateToCheck)!
+        }
+        
+        return streak
     }
 
     private func calculateTimeToDisplay(contextDate: Date) -> TimeInterval {
@@ -97,6 +115,268 @@ struct WorkoutView: View {
         let minutes = Int(time) / 60
         let seconds = Int(time) % 60
         return String(format: "%02d:%02d", minutes, seconds)
+    }
+}
+
+// MARK: - Subviews
+
+struct StreakIndicator: View {
+    let streak: Int
+    
+    var body: some View {
+        HStack(spacing: Theme.Spacing.compact) {
+            Image(systemName: "flame.fill")
+                .foregroundColor(Theme.secondary)
+            Text("\(streak) day streak")
+                .font(.headline)
+                .fontWeight(.semibold)
+        }
+        .padding(.horizontal, Theme.Spacing.item)
+        .padding(.vertical, Theme.Spacing.compact)
+        .background(Theme.backgroundSecondary.opacity(0.5))
+        .cornerRadius(12)
+    }
+}
+
+struct StartWorkoutView: View {
+    @EnvironmentObject private var manager: WorkoutSessionManager
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.section) {
+            ProgressCirclesView()
+            
+            NotStartedTimerView()
+            
+            VStack(spacing: Theme.Spacing.compact) {
+                Text("Interval 1 of \(manager.getTotalIntervals())")
+                    .font(.title2)
+                    .foregroundColor(Theme.secondary)
+
+                Text("Fast")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                    .foregroundColor(Theme.error)
+
+                Text("PAUSED")
+                    .font(.title)
+                    .foregroundColor(Theme.warning)
+                    .padding(.top, Theme.Spacing.compact)
+                    .opacity(0)
+
+            }
+        }
+    }
+}
+
+struct ActiveWorkoutView: View {
+    @EnvironmentObject private var manager: WorkoutSessionManager
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.section) {
+            ProgressCirclesView()
+
+            CircularTimerView()
+
+            VStack(spacing: Theme.Spacing.compact) {
+                Text("Interval \(manager.currentInterval) of \(manager.getTotalIntervals())")
+                    .font(.title2)
+                    .foregroundColor(Theme.secondary)
+
+                Text(manager.currentIntervalType)
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                    .foregroundColor(manager.currentIntervalType == "Fast" ? Theme.error : Theme.primary)
+
+                Text("PAUSED")
+                    .font(.title)
+                    .foregroundColor(Theme.warning)
+                    .padding(.top, Theme.Spacing.compact)
+                    .opacity(manager.isPaused ? 1 : 0)
+
+            }
+        }
+    }
+}
+
+struct ProgressCirclesView: View {
+    @EnvironmentObject private var manager: WorkoutSessionManager
+    
+    private var completedIntervals: Int {
+        max(0, manager.currentInterval - 1)
+    }
+    
+    var body: some View {
+        if manager.getTotalIntervals() > 10 {
+            Text("\(manager.currentInterval) of \(manager.getTotalIntervals())")
+                .font(.headline)
+                .fontWeight(.semibold)
+                .foregroundColor(Theme.secondary)
+                .padding(.horizontal, Theme.Spacing.item)
+                .padding(.vertical, Theme.Spacing.compact)
+                .background(Theme.backgroundSecondary.opacity(0.5))
+                .cornerRadius(12)
+        } else {
+            HStack(spacing: Theme.Spacing.compact) {
+                ForEach(1...manager.getTotalIntervals(), id: \.self) { interval in
+                    Circle()
+                        .fill(interval <= completedIntervals ? Theme.secondary : Theme.backgroundSecondary)
+                        .frame(width: 20, height: 20)
+                        .overlay(
+                            Circle()
+                                .stroke(Theme.secondary, lineWidth: 2)
+                        )
+                        .scaleEffect(interval == manager.currentInterval ? 1.2 : 1.0)
+                        .animation(.easeInOut(duration: 0.3), value: manager.currentInterval)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.section)
+        }
+    }
+}
+
+struct CircularTimerView: View {
+    @EnvironmentObject private var manager: WorkoutSessionManager
+    
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { (context: TimelineViewDefaultContext) in
+            let timeToDisplay = calculateTimeToDisplay(contextDate: context.date)
+            let progress = 1.0 - (timeToDisplay / manager.getIntervalDuration())
+            
+            ZStack {
+                // Background circle
+                Circle()
+                    .stroke(Theme.backgroundSecondary, lineWidth: 12)
+                    .frame(width: 200, height: 200)
+                
+                // Progress circle
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(
+                        manager.currentIntervalType == "Fast" ? Theme.error : Theme.primary,
+                        style: StrokeStyle(lineWidth: 12, lineCap: .round)
+                    )
+                    .frame(width: 200, height: 200)
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.1), value: progress)
+                
+                // Time display
+                VStack(spacing: Theme.Spacing.mini) {
+                    Text(formatTime(timeToDisplay))
+                        .font(.system(size: 48, weight: .bold, design: .monospaced))
+                        .foregroundColor(Theme.textPrimary)
+                    
+                    Text("remaining")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+    
+    private func calculateTimeToDisplay(contextDate: Date) -> TimeInterval {
+        if manager.isPaused {
+            return manager.timeRemaining
+        }
+        
+        guard let endDate = manager.intervalEndDate else {
+            return manager.timeRemaining
+        }
+        
+        return max(0, endDate.timeIntervalSince(contextDate))
+    }
+    
+    private func formatTime(_ time: TimeInterval) -> String {
+        let time = max(0, time)
+        let minutes = Int(time) / 60
+        let seconds = Int(time) % 60
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}
+
+struct WorkoutControlsView: View {
+    @EnvironmentObject private var manager: WorkoutSessionManager
+    
+    var body: some View {
+        HStack(spacing: Theme.Spacing.item) {
+            Button(action: {
+                if manager.isPaused {
+                    manager.resumeWorkout()
+                } else {
+                    manager.pauseWorkout()
+                }
+            }) {
+                Text(manager.isPaused ? "Resume" : "Pause")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Theme.Spacing.item)
+                    .background(manager.isPaused ? Theme.primary : Theme.secondary)
+                    .cornerRadius(16)
+            }
+            
+            Button(action: {
+                manager.stopWorkout()
+            }) {
+                Text("Stop")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Theme.Spacing.item)
+                    .background(Theme.buttonDestructive)
+                    .cornerRadius(16)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.section)
+        .padding(.bottom, Theme.Spacing.section)
+    }
+}
+
+struct NotStartedTimerView: View {
+    @EnvironmentObject private var manager: WorkoutSessionManager
+    
+    var body: some View {
+        ZStack {
+            // Background circle
+            Circle()
+                .stroke(Theme.backgroundSecondary, lineWidth: 12)
+                .frame(width: 200, height: 200)
+            
+            // Time display
+            VStack(spacing: Theme.Spacing.mini) {
+                Text(formatTime(manager.getIntervalDuration()))
+                    .font(.system(size: 48, weight: .bold, design: .monospaced))
+                    .foregroundColor(Theme.textPrimary)
+                
+                Text("ready")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+    
+    private func formatTime(_ time: TimeInterval) -> String {
+        let time = max(0, time)
+        let minutes = Int(time) / 60
+        let seconds = Int(time) % 60
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}
+
+struct LargeWorkoutButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title2)
+            .fontWeight(.bold)
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Spacing.item)
+            .background(Theme.buttonPrimary)
+            .cornerRadius(16)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
+            .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
+            .shadow(color: Theme.buttonPrimary.opacity(0.3), radius: 8, x: 0, y: 4)
     }
 }
 

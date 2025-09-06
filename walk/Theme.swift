@@ -18,43 +18,36 @@ enum Theme {
         static let vertical: CGFloat = 24
     }
 
+    // MARK: - Background Colors
+    static let background = Color(hex: "#FFFFFF")           // Pure white background
+    static let backgroundSecondary = Color(hex: "#F8FAFC")  // Light gray background
+    static let backgroundTertiary = Color(hex: "#F1F5F9")   // Card backgrounds
+    
     // MARK: - Primary Colors
-    static let sapphireBlue = Color(hex: "#1A365D")   // Primary brand color, main actions, progress - deep navy for sophistication
-    static let champagneGold = Color(hex: "#D4AF37") // Accent color, highlights, premium gold accents
-
-    // MARK: - Neutral Colors
-    static let ivoryCream = Color(hex: "#F8F6F0")     // Light background, cards, borders - elegant cream
-    static let pearlWhite = Color(hex: "#FAF9F7")    // Very light backgrounds, inputs - soft pearl
-    static let alabaster = Color(hex: "#FCFBF8")     // Primary background, modals - pure luxury
-
-    // MARK: - Accent Colors
-    static let rubyRed = Color(hex: "#8B2635")       // Error states, delete actions - deep burgundy for elegance
-
-    // MARK: - Semantic Colors (for backwards compatibility and common usage)
-    static let background = alabaster
-    static let primaryText = Color.primary
-    static let accentBlue = sapphireBlue
-    static let accentGold = champagneGold
-    static let accentRed = rubyRed
-
-    // MARK: - Usage-Specific Colors (following THEME.md guidelines)
-    enum Button {
-        static let primary = sapphireBlue
-        static let secondary = champagneGold
-        static let destructive = rubyRed
-    }
-
-    enum Background {
-        static let primary = alabaster
-        static let secondary = ivoryCream
-        static let tertiary = pearlWhite
-    }
-
-    enum State {
-        static let success = sapphireBlue
-        static let warning = champagneGold
-        static let error = rubyRed
-    }
+    static let primary = Color(hex: "#10B981")              // Emerald green
+    static let secondary = Color(hex: "#059669")            // Darker emerald
+    static let accent = Color(hex: "#F59E0B")               // Amber accent
+    
+    // MARK: - Text Colors
+    static let textPrimary = Color(hex: "#1E293B")          // Dark slate
+    static let textSecondary = Color(hex: "#64748B")        // Medium slate
+    static let textTertiary = Color(hex: "#94A3B8")         // Light slate
+    
+    // MARK: - State Colors
+    static let success = Color(hex: "#10B981")              // Emerald green
+    static let warning = Color(hex: "#F59E0B")              // Amber
+    static let error = Color(hex: "#EF4444")                // Red
+    static let info = Color(hex: "#14B8A6")                 // Teal
+    
+    // MARK: - Interactive Elements
+    static let buttonPrimary = Color(hex: "#10B981")        // Primary button (green)
+    static let buttonSecondary = Color(hex: "#F1F5F9")      // Secondary button
+    static let buttonDestructive = Color(hex: "#EF4444")    // Destructive button
+    
+    // MARK: - Borders & Dividers
+    static let border = Color(hex: "#E2E8F0")               // Light border
+    static let separator = Color(hex: "#E2E8F0")            // Separator line
+    static let shadow = Color(hex: "#000000").opacity(0.1)  // Shadow color
 
     // MARK: - Fonts
     static func regularFont(size: CGFloat) -> Font {

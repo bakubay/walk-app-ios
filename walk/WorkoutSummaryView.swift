@@ -24,7 +24,7 @@ struct WorkoutSummaryView: View {
                 SummaryDetailRow(label: "Total Duration", value: formatTime(workout.totalDuration), isTotal: true)
             }
             .padding()
-            .background(Theme.Background.secondary)
+            .background(Theme.backgroundSecondary)
             .cornerRadius(12)
 
             Spacer()
@@ -37,7 +37,7 @@ struct WorkoutSummaryView: View {
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding()
-                    .background(Theme.Button.primary)
+                    .background(Theme.buttonPrimary)
                     .cornerRadius(12)
             }
         }
@@ -60,11 +60,11 @@ struct SummaryDetailRow: View {
         VStack(spacing: 5) {
             HStack {
                 Text(label)
-                    .foregroundColor(Theme.champagneGold)
+                    .foregroundColor(Theme.secondary)
                 Spacer()
                 Text(value)
                     .fontWeight(isTotal ? .bold : .regular)
-                    .foregroundColor(Theme.primaryText)
+                    .foregroundColor(Theme.textPrimary)
             }
             if !isTotal {
                 Divider()

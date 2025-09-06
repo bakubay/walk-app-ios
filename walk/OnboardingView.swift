@@ -48,7 +48,7 @@ struct OnboardingView: View {
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding()
-                    .background(Theme.Button.primary)
+                    .background(Theme.buttonPrimary)
                     .cornerRadius(12)
             }
             .padding()
@@ -67,16 +67,16 @@ struct OnboardingPageView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 100, height: 100)
-                .foregroundColor(Theme.sapphireBlue)
+                .foregroundColor(Theme.primary)
 
             Text(title)
                 .font(.largeTitle)
                 .fontWeight(.bold)
-                .foregroundColor(Theme.primaryText)
+                .foregroundColor(Theme.textPrimary)
 
             Text(description)
                 .font(.body)
-                .foregroundColor(Theme.champagneGold)
+                .foregroundColor(Theme.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
         }

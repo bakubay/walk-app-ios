@@ -5,19 +5,9 @@ import Foundation
 public struct walk_liveAttributes: ActivityAttributes, Codable, Hashable {
     public struct ContentState: Codable, Hashable {
         public var isPaused: Bool
-        public var workoutStartDate: Date
-        public var workoutEndDate: Date
-        public var pauseDate: Date?
-        public var totalPausedTime: TimeInterval
-        public var countsDown: Bool
 
-        public init(isPaused: Bool, workoutStartDate: Date, workoutEndDate: Date, pauseDate: Date? = nil, totalPausedTime: TimeInterval = 0, countsDown: Bool = true) {
+        public init(isPaused: Bool) {
             self.isPaused = isPaused
-            self.workoutStartDate = workoutStartDate
-            self.workoutEndDate = workoutEndDate
-            self.pauseDate = pauseDate
-            self.totalPausedTime = totalPausedTime
-            self.countsDown = countsDown
         }
     }
 

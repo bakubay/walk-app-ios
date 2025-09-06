@@ -14,7 +14,7 @@ struct CustomCalendarView: UIViewRepresentable {
     
     func makeUIView(context: Context) -> UICalendarView {
         let calendarView = UICalendarView()
-        calendarView.calendar = Calendar(identifier: .gregorian)
+        calendarView.calendar = Calendar.current
         calendarView.delegate = context.coordinator
         
         // Set selection behavior
@@ -22,20 +22,25 @@ struct CustomCalendarView: UIViewRepresentable {
         calendarView.selectionBehavior = selection
         
         // Style the calendar with our theme
-        calendarView.backgroundColor = UIColor(Theme.Background.secondary)
-        calendarView.tintColor = UIColor(Theme.accentBlue)
-        calendarView.layer.cornerRadius = 16
-        calendarView.layer.shadowColor = UIColor.black.cgColor
-        calendarView.layer.shadowOffset = CGSize(width: 0, height: 2)
-        calendarView.layer.shadowRadius = 8
-        calendarView.layer.shadowOpacity = 0.1
+        calendarView.backgroundColor = .clear
+        calendarView.tintColor = UIColor(Theme.secondary)
+        
+        // Prevent the calendar from expanding horizontally and breaking the layout
+        calendarView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        calendarView.setContentHuggingPriority(.defaultLow, for: .horizontal)
         
         return calendarView
     }
     
     func updateUIView(_ uiView: UICalendarView, context: Context) {
         // Force reload decorations when workout dates change
-        uiView.reloadDecorations(forDateComponents: Array(workoutDates), animated: true)
+        if !workoutDates.isEmpty {
+            uiView.reloadDecorations(forDateComponents: Array(workoutDates), animated: true)
+        }
+        // Also try to reload the entire calendar view to ensure decorations appear
+        DispatchQueue.main.async {
+            uiView.setNeedsDisplay()
+        }
     }
     
     func makeCoordinator() -> Coordinator {
@@ -52,13 +57,23 @@ struct CustomCalendarView: UIViewRepresentable {
         }
         
         // MARK: - UICalendarViewDelegate (for decorations)
-        
+
         @MainActor
         func calendarView(_ calendarView: UICalendarView, decorationFor dateComponents: DateComponents) -> UICalendarView.Decoration? {
-            // Check if the date being rendered by the calendar is in our set of workout dates.
-            if parent.workoutDates.contains(dateComponents) {
-                // Create a more sophisticated decoration using our theme colors
-                return .default(color: UIColor(Theme.accentBlue), size: .large)
+            // Normalize the incoming date components to ensure a correct comparison.
+            var componentsToCompare = DateComponents()
+            componentsToCompare.year = dateComponents.year
+            componentsToCompare.month = dateComponents.month
+            componentsToCompare.day = dateComponents.day
+
+            // Check if the normalized date is in our set of workout dates.
+            if parent.workoutDates.contains(where: { workoutComponents in
+                workoutComponents.year == componentsToCompare.year &&
+                workoutComponents.month == componentsToCompare.month &&
+                workoutComponents.day == componentsToCompare.day
+            }) {
+                // Use a filled circle SF Symbol as decoration for better visibility
+                return .image(UIImage(systemName: "circle.fill"), color: UIColor(Theme.secondary))
             } else {
                 return nil
             }
@@ -73,9 +88,6 @@ struct CustomCalendarView: UIViewRepresentable {
             }
             // Convert the selected DateComponents back to a Date and update the binding.
             parent.selectedDate = Calendar.current.date(from: dateComponents)
-            
-            // Add haptic feedback for premium feel
-            playHapticFeedback(.light)
         }
         
         func dateSelection(_ selection: UICalendarSelectionSingleDate, canSelectDate dateComponents: DateComponents?) -> Bool {

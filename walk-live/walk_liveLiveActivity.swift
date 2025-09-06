@@ -98,10 +98,10 @@ private struct LockScreenView: View {
 
                 Spacer()
 
-                TimerView(context: context, font: .title3, weight: .semibold)
+                Text("In Progress")
+                    .font(.title3.weight(.semibold))
+                    .foregroundColor(Color(hex: "#317039"))
             }
-
-            LiveProgressView(context: context)
         }
     }
 }
@@ -112,16 +112,8 @@ private struct TimerView: View {
     var weight: Font.Weight = .regular
 
     var body: some View {
-        if context.state.isPaused {
-            Text("Let's walk! 🚶‍♀️")
-                .font(font.weight(weight))
-                .foregroundColor(.white)
-                .multilineTextAlignment(.center)
-        } else {
-            Text(timerInterval: context.state.workoutStartDate...context.state.workoutEndDate, countsDown: context.state.countsDown)
-                .font(font.monospacedDigit().weight(weight))
-                .contentTransition(.numericText())
-        }
+        Text("On Track")
+            .font(font.weight(weight))
     }
 }
 
@@ -129,15 +121,11 @@ private struct LiveProgressView: View {
     let context: ActivityViewContext<walk_liveAttributes>
 
     var body: some View {
-        ProgressView(
-            timerInterval: context.state.workoutStartDate...context.state.workoutEndDate,
-            countsDown: false, // Progress bar fills up as workout progresses
-            label: { Text("") },
-            currentValueLabel: { Text("") }
-        )
-        .progressViewStyle(.linear)
-        .tint(Color(hex: "#317039"))
-        .scaleEffect(x: 1, y: 1.5, anchor: .center)
+        // This view is no longer a progress bar.
+        // It can be a simple text element or an empty view.
+        Text(context.state.isPaused ? "Paused" : "Walking...")
+            .font(.caption)
+            .foregroundColor(.secondary)
     }
 }
 
@@ -146,22 +134,8 @@ private struct LiveProgressView: View {
 #Preview("Live Activity", as: .content, using: walk_liveAttributes.preview) {
    walk_liveLiveActivity()
 } contentStates: {
-    walk_liveAttributes.ContentState(
-        isPaused: false,
-        workoutStartDate: Date().addingTimeInterval(-60),
-        workoutEndDate: Date().addingTimeInterval(1740), // 30 minutes total
-        pauseDate: nil,
-        totalPausedTime: 0,
-        countsDown: true
-    )
-    walk_liveAttributes.ContentState(
-        isPaused: true,
-        workoutStartDate: Date().addingTimeInterval(-240),
-        workoutEndDate: Date().addingTimeInterval(1560), // 30 minutes total
-        pauseDate: Date(),
-        totalPausedTime: 0,
-        countsDown: true
-    )
+    walk_liveAttributes.ContentState(isPaused: false)
+    walk_liveAttributes.ContentState(isPaused: true)
 }
 
 // Add a preview instance to the attributes for easier previewing

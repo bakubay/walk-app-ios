@@ -6,13 +6,18 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct MainTabView: View {
+    @Environment(\.modelContext) private var modelContext
+
+
     var body: some View {
         TabView {
-            HomeView()
+            WorkoutView()
+                .environmentObject(WorkoutSessionManager.shared)
                 .tabItem {
-                    Label("Home", systemImage: "house.fill")
+                    Label("Workout", systemImage: "figure.walk")
                 }
 
             ProgressView()
@@ -25,8 +30,25 @@ struct MainTabView: View {
                     Label("Settings", systemImage: "gear")
                 }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .workoutCompleted)) { notification in
+            saveWorkout(notification: notification)
+        }
+        
+    }
+    
+    private func saveWorkout(notification: Notification) {
+        guard let userInfo = notification.userInfo,
+              let totalIntervals = userInfo["totalIntervals"] as? Int,
+              let intervalDuration = userInfo["intervalDuration"] as? TimeInterval,
+              let date = userInfo["date"] as? Date else {
+            return
+        }
+
+        let newRecord = WorkoutRecord(date: date, totalIntervals: totalIntervals, intervalDuration: intervalDuration)
+        modelContext.insert(newRecord)
     }
 }
+
 
 #Preview {
     MainTabView()

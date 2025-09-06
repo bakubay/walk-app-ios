@@ -10,82 +10,76 @@ import SwiftData
 
 struct ProgressView: View {
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var allWorkouts: [WorkoutRecord]
+    @State private var selectedTab: Int = 0
     @State private var selectedDate: Date? = nil
 
     private var workoutDates: Set<DateComponents> {
-        Set(allWorkouts.map { Calendar.current.dateComponents([.year, .month, .day], from: $0.date) })
-    }
+        let calendar = Calendar.current
+        let dates = Set(allWorkouts.map {
+            let startOfDay = calendar.startOfDay(for: $0.date)
+            return calendar.dateComponents([.year, .month, .day], from: startOfDay)
+        })
 
-    private var filteredWorkouts: [WorkoutRecord] {
-        guard let selectedDate = selectedDate else {
-            return []
-        }
-        return allWorkouts.filter { workout in
-            Calendar.current.isDate(workout.date, inSameDayAs: selectedDate)
-        }
+        return dates
     }
 
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(spacing: Theme.Spacing.section) {
-                    // Calendar section
-                    VStack(spacing: Theme.Spacing.group) {
-                        HStack {
-                            Text("Workout Calendar")
-                                .font(.title2)
-                                .fontWeight(.semibold)
-                            Spacer()
-                            if !workoutDates.isEmpty {
-                                Text("\(workoutDates.count) workout days")
-                                    .font(.caption)
-                                    .foregroundColor(Theme.champagneGold.opacity(0.8))
-                                    .padding(.horizontal, Theme.Spacing.compact)
-                                    .padding(.vertical, Theme.Spacing.mini)
-                                    .background(Theme.Background.tertiary)
-                                    .cornerRadius(Theme.Spacing.tight)
-                            }
+            VStack(alignment: .leading, spacing: 0) {
+                // Header
+                Text("Your Progress")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                    .padding(.horizontal, Theme.Padding.horizontal)
+                    .padding(.top, Theme.Padding.vertical)
+                    .padding(.bottom, Theme.Spacing.group)
+                
+                // Tab switcher
+                Picker("View", selection: $selectedTab) {
+                    Text("Stats").tag(0)
+                    Text("Workouts").tag(1)
+                    Text("Calendar").tag(2)
+                }
+                .pickerStyle(SegmentedPickerStyle())
+                .padding(.horizontal, Theme.Padding.horizontal)
+                .padding(.bottom, Theme.Spacing.group)
+                
+                // Content area
+                ScrollView {
+                    VStack {
+                        if selectedTab == 0 {
+                            statsView
+                        } else if selectedTab == 1 {
+                            historyView
+                        } else {
+                            calendarView
                         }
-                        .padding(.horizontal, Theme.Padding.horizontal)
-
-                        CustomCalendarView(selectedDate: $selectedDate, workoutDates: workoutDates)
-                            .frame(height: 350)
-                            .padding(.horizontal, Theme.Padding.horizontal)
                     }
                     .padding(.top, Theme.Spacing.compact)
-
-                    // Workout details section
-                    if let date = selectedDate {
-                        workoutDetailsSection(for: date)
-                    } else {
-                        emptyStateView
-                    }
                 }
-                .padding(.bottom, Theme.Spacing.section)
             }
-            .background(Theme.Background.primary)
-            .navigationTitle("Progress")
+            .background(Theme.background.ignoresSafeArea())
+            .navigationBarHidden(true)
         }
     }
     
-    // MARK: - Helper Views
+    // MARK: - Tab Views
     
     @ViewBuilder
-    private func workoutDetailsSection(for date: Date) -> some View {
-        VStack(spacing: Theme.Spacing.element) {
-            HStack {
-                Text("Workouts on \(date, style: .date)")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                Spacer()
-            }
+    private var statsView: some View {
+        StatsView(workouts: allWorkouts)
             .padding(.horizontal, Theme.Padding.horizontal)
-
-            if filteredWorkouts.isEmpty {
-                noWorkoutsView(for: date)
+    }
+    
+    @ViewBuilder
+    private var historyView: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+            if allWorkouts.isEmpty {
+                emptyStateView
+                    .padding(.horizontal, Theme.Padding.horizontal)
             } else {
                 LazyVStack(spacing: Theme.Spacing.item) {
-                    ForEach(filteredWorkouts) { workout in
+                    ForEach(allWorkouts) { workout in
                         workoutCard(for: workout)
                     }
                 }
@@ -95,17 +89,36 @@ struct ProgressView: View {
     }
     
     @ViewBuilder
+    private var calendarView: some View {
+        VStack(spacing: Theme.Spacing.group) {
+            CustomCalendarView(selectedDate: $selectedDate, workoutDates: workoutDates)
+                .id(workoutDates)
+                .background(Theme.backgroundSecondary)
+                .cornerRadius(16)
+                .shadow(color: .black.opacity(0.1), radius: 8, x: 0, y: 2)
+            
+            // Selected date workouts section
+            if let selectedDate = selectedDate {
+                selectedDateWorkoutsView(for: selectedDate)
+            }
+        }
+        .padding(.horizontal, Theme.Padding.horizontal)
+    }
+    
+    // MARK: - Helper Views
+    
+    @ViewBuilder
     private var emptyStateView: some View {
         VStack(spacing: Theme.Spacing.element) {
-            Image(systemName: "calendar.circle")
+            Image(systemName: "figure.walk.circle")
                 .font(.system(size: 60))
-                .foregroundColor(Theme.champagneGold)
+                .foregroundColor(Theme.secondary)
 
             VStack(spacing: Theme.Spacing.compact) {
-                Text("Select a Date")
+                Text("No Workouts Yet")
                     .font(.title2)
                     .fontWeight(.semibold)
-                Text("Tap on a date to view your workout history.")
+                Text("Complete a workout to see your progress here.")
                     .font(.body)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -113,30 +126,9 @@ struct ProgressView: View {
             }
         }
         .padding(.vertical, Theme.Spacing.section)
-        .padding(.horizontal, Theme.Padding.horizontal)
-    }
-    
-    @ViewBuilder
-    private func noWorkoutsView(for date: Date) -> some View {
-        VStack(spacing: Theme.Spacing.group) {
-            Image(systemName: "figure.walk.circle")
-                .font(.system(size: 48))
-                .foregroundColor(Theme.champagneGold.opacity(0.6))
-
-            VStack(spacing: Theme.Spacing.tight) {
-                Text("No workouts recorded")
-                    .font(.title3)
-                    .fontWeight(.semibold)
-                Text("You didn't have any workouts on this day.")
-                    .font(.body)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .padding(Theme.Spacing.section)
-        .background(Theme.Background.secondary)
-        .cornerRadius(Theme.Spacing.group)
-        .padding(.horizontal, Theme.Padding.horizontal)
+        .frame(maxWidth: .infinity)
+        .background(Theme.backgroundSecondary)
+        .cornerRadius(16)
     }
     
     @ViewBuilder
@@ -144,25 +136,27 @@ struct ProgressView: View {
         VStack(spacing: Theme.Spacing.group) {
             HStack {
                 HStack(spacing: Theme.Spacing.tight) {
-                    Image(systemName: "clock.fill")
-                        .foregroundColor(Theme.sapphireBlue)
-                    Text("\(workout.date, style: .time)")
+                    Image(systemName: "calendar")
+                        .foregroundColor(Theme.primary)
+                    Text(workout.date, style: .date)
                         .font(.headline)
                         .fontWeight(.semibold)
                 }
                 Spacer()
-                Image(systemName: "figure.walk")
-                    .foregroundColor(Theme.champagneGold)
+                Text(workout.date, style: .time)
+                    .font(.subheadline)
+                    .foregroundColor(Theme.textSecondary)
             }
 
             HStack(spacing: Theme.Spacing.section) {
-                statItem(title: "Intervals", value: "\(workout.totalIntervals)", color: Theme.sapphireBlue)
-                statItem(title: "Duration", value: formatTime(workout.totalDuration), color: Theme.champagneGold)
+                statItem(title: "Intervals", value: "\(workout.totalIntervals)", color: Theme.primary)
+                statItem(title: "Duration", value: formatTime(workout.totalDuration), color: Theme.secondary)
             }
         }
-        .padding(Theme.Padding.vertical)
-        .background(Theme.Background.secondary)
-        .cornerRadius(Theme.Spacing.group)
+        .padding(Theme.Padding.horizontal)
+        .padding(.vertical, Theme.Padding.vertical)
+        .background(Theme.backgroundSecondary)
+        .cornerRadius(16)
     }
     
     @ViewBuilder
@@ -178,7 +172,60 @@ struct ProgressView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     
+    @ViewBuilder
+    private func selectedDateWorkoutsView(for date: Date) -> some View {
+        let dayWorkouts = workoutsForDate(date)
+        
+        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+            HStack {
+                Text("Workouts for \(date, style: .date)")
+                    .font(.headline)
+                    .fontWeight(.semibold)
+                Spacer()
+                Text("\(dayWorkouts.count) workout\(dayWorkouts.count == 1 ? "" : "s")")
+                    .font(.subheadline)
+                    .foregroundColor(Theme.textSecondary)
+            }
+            
+            if dayWorkouts.isEmpty {
+                VStack(spacing: Theme.Spacing.compact) {
+                    Image(systemName: "figure.walk.circle")
+                        .font(.system(size: 40))
+                        .foregroundColor(Theme.secondary.opacity(0.6))
+                    Text("No workouts on this day")
+                        .font(.subheadline)
+                        .foregroundColor(Theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Theme.Spacing.section)
+                .background(Theme.backgroundSecondary.opacity(0.5))
+                .cornerRadius(12)
+            } else {
+                LazyVStack(spacing: Theme.Spacing.item) {
+                    ForEach(dayWorkouts) { workout in
+                        workoutCard(for: workout)
+                    }
+                }
+            }
+        }
+        .padding(Theme.Padding.horizontal)
+        .padding(.vertical, Theme.Padding.vertical)
+        .background(Theme.backgroundSecondary)
+        .cornerRadius(16)
+        .shadow(color: .black.opacity(0.05), radius: 4, x: 0, y: 1)
+    }
+    
     // MARK: - Helper Functions
+    
+    private func workoutsForDate(_ date: Date) -> [WorkoutRecord] {
+        let calendar = Calendar.current
+        let startOfDay = calendar.startOfDay(for: date)
+        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay)!
+        
+        return allWorkouts.filter { workout in
+            workout.date >= startOfDay && workout.date < endOfDay
+        }
+    }
     
     private func formatTime(_ time: TimeInterval) -> String {
         let time = max(0, time)
@@ -189,6 +236,26 @@ struct ProgressView: View {
 }
 
 #Preview {
-    ProgressView()
-        .modelContainer(for: WorkoutRecord.self, inMemory: true)
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try! ModelContainer(for: WorkoutRecord.self, configurations: config)
+
+    // Add more sample data for the preview to show highlighting
+    let today = Date()
+    let calendar = Calendar.current
+    let records = [
+        WorkoutRecord(date: today, totalIntervals: 10, intervalDuration: 180),
+        WorkoutRecord(date: calendar.date(byAdding: .day, value: -1, to: today)!, totalIntervals: 8, intervalDuration: 120),
+        WorkoutRecord(date: calendar.date(byAdding: .day, value: -2, to: today)!, totalIntervals: 5, intervalDuration: 180),
+        WorkoutRecord(date: calendar.date(byAdding: .day, value: -3, to: today)!, totalIntervals: 6, intervalDuration: 200), // 4th day
+        WorkoutRecord(date: calendar.date(byAdding: .day, value: -4, to: today)!, totalIntervals: 9, intervalDuration: 160), // 5th day
+        WorkoutRecord(date: calendar.date(byAdding: .day, value: -5, to: today)!, totalIntervals: 12, intervalDuration: 150), // 6th day
+        WorkoutRecord(date: calendar.date(byAdding: .day, value: -6, to: today)!, totalIntervals: 7, intervalDuration: 240)
+    ]
+    
+    for record in records {
+        container.mainContext.insert(record)
+    }
+
+    return ProgressView()
+        .modelContainer(container)
 }

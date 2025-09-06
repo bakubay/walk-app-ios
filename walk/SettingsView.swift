@@ -53,7 +53,7 @@ struct SettingsView: View {
                     }) {
                         Text("Save Settings")
                             .frame(maxWidth: .infinity, alignment: .center)
-                            .foregroundColor(Theme.Button.primary)
+                            .foregroundColor(Theme.buttonPrimary)
                     }
                 }
 
