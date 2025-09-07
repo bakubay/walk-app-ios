@@ -121,7 +121,6 @@ class MuteManager: NSObject, ObservableObject {
         super.init()
 
         guard let soundUrl = self.soundUrl else {
-            print("Failed to create mute sound file")
             return
         }
 
@@ -138,7 +137,6 @@ class MuteManager: NSObject, ObservableObject {
             // Only check once after app launch
             self.performInitialCheck()
         } else {
-            print("Failed to setup sound player")
             self.soundId = 0
         }
 
@@ -221,11 +219,15 @@ class MuteManager: NSObject, ObservableObject {
 
         // Update mute state
         DispatchQueue.main.async {
+            let oldState = self.isMute
             self.isMute = detectedMute
             self.hasCompletedInitialCheck = true
 
             #if DEBUG
             print("Mute detection: Device is \(detectedMute ? "muted" : "not muted") (elapsed: \(String(format: "%.3f", elapsed))s out of 0.5s)")
+            if oldState != detectedMute {
+                print("🔄 MUTE STATE CHANGED: \(oldState) → \(detectedMute)")
+            }
             #endif
         }
     }

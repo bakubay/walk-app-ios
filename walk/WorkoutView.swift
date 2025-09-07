@@ -10,10 +10,9 @@ import SwiftData
 
 struct WorkoutView: View {
     @EnvironmentObject private var manager: WorkoutSessionManager
+    @EnvironmentObject private var muteManager: MuteManager
     @Environment(\.dismiss) private var dismiss
     @State private var showOnboarding = false
-
-    @Query(sort: \WorkoutRecord.date, order: .reverse) private var allWorkouts: [WorkoutRecord]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,9 +23,9 @@ struct WorkoutView: View {
                 } else {
                     Spacer()
                 }
-                
+
                 Spacer()
-                
+
                 Button(action: {
                     showOnboarding = true
                 }) {
@@ -37,9 +36,9 @@ struct WorkoutView: View {
             }
             .padding(.horizontal, Theme.Spacing.section)
             .padding(.top, Theme.Spacing.compact)
-            
+
             Spacer()
-            
+
             // Main workout interface
             VStack(spacing: Theme.Spacing.section) {
                 if !manager.isWorkoutActive {
@@ -50,9 +49,9 @@ struct WorkoutView: View {
                     ActiveWorkoutView()
                 }
             }
-            
+
             Spacer()
-            
+
             // Control buttons
             if manager.isWorkoutActive {
                 WorkoutControlsView()
@@ -72,6 +71,7 @@ struct WorkoutView: View {
         }
     }
 
+    @Query(sort: \WorkoutRecord.date, order: .reverse) private var allWorkouts: [WorkoutRecord]
     private var currentStreak: Int {
         guard !allWorkouts.isEmpty else { return 0 }
 
@@ -140,6 +140,7 @@ struct StreakIndicator: View {
 
 struct StartWorkoutView: View {
     @EnvironmentObject private var manager: WorkoutSessionManager
+    @EnvironmentObject private var muteManager: MuteManager
 
     var body: some View {
         VStack(spacing: Theme.Spacing.section) {
@@ -148,11 +149,24 @@ struct StartWorkoutView: View {
             NotStartedTimerView()
             
             VStack(spacing: Theme.Spacing.compact) {
-                Text("Interval 1 of \(manager.getTotalIntervals())")
-                    .font(.title2)
-                    .foregroundColor(Theme.secondary)
+                // Silent mode warning - shows before workout starts
+                if muteManager.isMute {
+                    HStack(spacing: Theme.Spacing.compact) {
+                        Image(systemName: "speaker.slash.fill")
+                            .foregroundColor(Theme.warning)
+                        Text("Phone is on Silent Mode")
+                            .font(.callout)
+                            .foregroundColor(Theme.warning)
+                            .fontWeight(.medium)
+                    }
+                    .padding(.horizontal, Theme.Spacing.item)
+                    .padding(.vertical, Theme.Spacing.compact)
+                    .background(Theme.warning.opacity(0.1))
+                    .cornerRadius(8)
+                    .padding(.top, Theme.Spacing.compact)
+                }
 
-                Text("Fast")
+                Text("Let's go")
                     .font(.largeTitle)
                     .fontWeight(.bold)
                     .foregroundColor(Theme.error)
@@ -170,6 +184,7 @@ struct StartWorkoutView: View {
 
 struct ActiveWorkoutView: View {
     @EnvironmentObject private var manager: WorkoutSessionManager
+    @EnvironmentObject private var muteManager: MuteManager
 
     var body: some View {
         VStack(spacing: Theme.Spacing.section) {
@@ -178,9 +193,22 @@ struct ActiveWorkoutView: View {
             CircularTimerView()
 
             VStack(spacing: Theme.Spacing.compact) {
-                Text("Interval \(manager.currentInterval) of \(manager.getTotalIntervals())")
-                    .font(.title2)
-                    .foregroundColor(Theme.secondary)
+                // Silent mode warning - shows during workout
+                if muteManager.isMute {
+                    HStack(spacing: Theme.Spacing.compact) {
+                        Image(systemName: "speaker.slash.fill")
+                            .foregroundColor(Theme.warning)
+                        Text("Phone is on Silent Mode")
+                            .font(.callout)
+                            .foregroundColor(Theme.warning)
+                            .fontWeight(.medium)
+                    }
+                    .padding(.horizontal, Theme.Spacing.item)
+                    .padding(.vertical, Theme.Spacing.compact)
+                    .background(Theme.warning.opacity(0.1))
+                    .cornerRadius(8)
+                    .padding(.top, Theme.Spacing.compact)
+                }
 
                 Text(manager.currentIntervalType)
                     .font(.largeTitle)
@@ -200,14 +228,34 @@ struct ActiveWorkoutView: View {
 
 struct ProgressCirclesView: View {
     @EnvironmentObject private var manager: WorkoutSessionManager
-    
+
     private var completedIntervals: Int {
         max(0, manager.currentInterval - 1)
     }
-    
+
+    private func getIntervalType(for interval: Int) -> String {
+        // Mirror the logic from WorkoutSessionManager
+        return interval % 2 == 1 ? "Slow" : "Fast"
+    }
+
+    private func getFillColor(for interval: Int) -> Color {
+        if interval < manager.currentInterval {
+            // Completed intervals - use type-specific colors
+            let intervalType = getIntervalType(for: interval)
+            return intervalType == "Slow" ? Color.green : Color.red
+        } else if interval == manager.currentInterval {
+            // Current interval - gray
+            return Color.gray.opacity(0.5)
+        } else {
+            // Upcoming intervals - unfilled
+            return Theme.backgroundSecondary
+        }
+    }
+
     var body: some View {
-        if manager.getTotalIntervals() > 10 {
-            Text("\(manager.currentInterval) of \(manager.getTotalIntervals())")
+        VStack(spacing: Theme.Spacing.compact) {
+            // Interval counter - always show at the top
+            Text("Interval \(manager.currentInterval) of \(manager.getTotalIntervals())")
                 .font(.headline)
                 .fontWeight(.semibold)
                 .foregroundColor(Theme.secondary)
@@ -215,11 +263,12 @@ struct ProgressCirclesView: View {
                 .padding(.vertical, Theme.Spacing.compact)
                 .background(Theme.backgroundSecondary.opacity(0.5))
                 .cornerRadius(12)
-        } else {
+
+            // Interval circles
             HStack(spacing: Theme.Spacing.compact) {
                 ForEach(1...manager.getTotalIntervals(), id: \.self) { interval in
                     Circle()
-                        .fill(interval <= completedIntervals ? Theme.secondary : Theme.backgroundSecondary)
+                        .fill(getFillColor(for: interval))
                         .frame(width: 20, height: 20)
                         .overlay(
                             Circle()

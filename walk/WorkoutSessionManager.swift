@@ -139,9 +139,9 @@ final class WorkoutSessionManager: ObservableObject {
 
     var currentIntervalType: String {
         if currentInterval % 2 == 1 {
-            return "Fast"
-        } else {
             return "Slow"
+        } else {
+            return "Fast"
         }
     }
 

@@ -16,6 +16,7 @@ struct MainTabView: View {
         TabView {
             WorkoutView()
                 .environmentObject(WorkoutSessionManager.shared)
+                .environmentObject(MuteManager.shared)
                 .tabItem {
                     Label("Workout", systemImage: "figure.walk")
                 }
@@ -53,4 +54,5 @@ struct MainTabView: View {
 #Preview {
     MainTabView()
         .environmentObject(WorkoutSessionManager.shared)
+        .environmentObject(MuteManager.shared)
 }
