@@ -15,26 +15,20 @@ struct OnboardingView: View {
             TabView {
                 OnboardingPageView(
                     imageName: "figure.walk.circle.fill",
-                    title: "Welcome to Walk!",
-                    description: "The simplest way to elevate your fitness with interval training."
+                    title: "Interval Training Made Simple",
+                    description: "Alternate between fast and slow walking to build endurance and burn more calories."
                 )
-                
+
                 OnboardingPageView(
                     imageName: "timer",
-                    title: "Stay on Track",
-                    description: "Our easy-to-use timer keeps you focused on your workout, not on your phone."
+                    title: "Stay Focused",
+                    description: "Built-in timer keeps you on track. Live Activities show progress on your lock screen."
                 )
-                
+
                 OnboardingPageView(
                     imageName: "chart.bar.xaxis",
-                    title: "Watch Your Progress",
-                    description: "Track your streaks and history to stay motivated and see how far you've come."
-                )
-                
-                OnboardingPageView(
-                    imageName: "iphone.gen3",
-                    title: "Glance and Go",
-                    description: "Keep your momentum with Live Activities on your Lock Screen and Dynamic Island."
+                    title: "Track Your Progress",
+                    description: "Monitor your streaks and workout history to stay motivated and see improvement."
                 )
             }
             .tabViewStyle(PageTabViewStyle())
